@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import Canvas from "../canvas/Canvas";
 import ArrowPanel from "../components/ArrowPanel";
 import StylePanel from "../components/StylePanel";
+import TextPanel from "../components/TextPanel";
 import Toolbar from "../components/Toolbar";
 import TopBar from "../components/TopBar";
 import { useAutosave } from "../hooks/useAutosave";
@@ -75,6 +76,7 @@ export default function EditorPage() {
         <div className="right-panels">
           <StylePanel />
           <ArrowPanel />
+          <TextPanel />
         </div>
       </div>
     </div>

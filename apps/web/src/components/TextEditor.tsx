@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { DiagramElement } from "@diagram-io/shared";
+import { TEXT_FONT_SIZES } from "@diagram-io/shared";
 import { measureText } from "../canvas/renderer";
 
 type Props = {
@@ -23,7 +24,7 @@ export default function TextEditor({
 }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const allowBlurRef = useRef(false);
-  const fontSize = element.fontSize ?? 28;
+  const fontSize = element.fontSize ?? TEXT_FONT_SIZES.medium;
   const text = element.text ?? "";
 
   useLayoutEffect(() => {

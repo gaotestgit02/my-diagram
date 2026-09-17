@@ -228,6 +228,8 @@ export function duplicateElement(el: DiagramElement, offset = 16): DiagramElemen
     y: el.y + offset,
     seed: seed(),
     points: el.points ? el.points.map((p) => ({ ...p })) : undefined,
+    startBinding: null,
+    endBinding: null,
   };
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { DiagramElement, Point } from "@diagram-io/shared";
+import { TEXT_FONT_SIZES } from "@diagram-io/shared";
 import TextEditor from "../components/TextEditor";
 import { store, useStore } from "../store/diagramStore";
 import { drawScene, measureText } from "./renderer";
@@ -15,9 +16,18 @@ import {
   type Handle,
 } from "./geometry";
 import {
-  ensureCurveMidpoint,
+  clearArrowBinding,
+  reconcileArrowBindings,
+  setArrowWorldPoints,
+  shapesForAnchorHints,
+  snapPointToAnchor,
+  tryBindArrowEnds,
+  updateAllArrowBindings,
+} from "./bindings";
+import {
   hitArrowPoint,
   insertBendNear,
+  ensureCurveMidpoint,
   moveArrowPoint,
 } from "./arrowUtils";
 
@@ -45,11 +55,17 @@ export default function Canvas() {
   const baselineRef = useRef<DiagramElement[]>([]);
   const textSessionRef = useRef<TextSession | null>(null);
   const marqueeRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
+  const anchorHintIdsRef = useRef<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [, setMarqueeTick] = useState(0);
 
   function cloneElements(els: DiagramElement[]) {
     return els.map((e) => ({ ...e, points: e.points?.map((p) => ({ ...p })) }));
+  }
+
+  function setAnchorHints(ids: string[]) {
+    anchorHintIdsRef.current = ids;
+    setMarqueeTick((n) => n + 1);
   }
 
   function redraw(skipId?: string | null) {
@@ -66,6 +82,7 @@ export default function Canvas() {
       skipId ?? editingId,
       marqueeRef.current,
       s.appState.canvasBackground ?? "warm",
+      anchorHintIdsRef.current,
     );
   }
 
@@ -140,6 +157,7 @@ export default function Canvas() {
     if (type === "line" || type === "arrow") {
       return {
         ...base,
+        roughness: type === "arrow" ? "solid" : style.roughness,
         points: [
           { x: 0, y: 0 },
           { x: 0, y: 0 },
@@ -153,7 +171,7 @@ export default function Canvas() {
       return { ...base, points: [{ x: 0, y: 0 }] };
     }
     if (type === "text") {
-      const fontSize = 28;
+      const fontSize = TEXT_FONT_SIZES[store.getSnapshot().appState.textSize ?? "medium"];
       const size = measureText("", fontSize);
       return { ...base, width: size.width, height: size.height, text: "", fontSize };
     }
@@ -300,11 +318,25 @@ export default function Canvas() {
     }
 
     const type = s.appState.currentTool as DiagramElement["type"];
-    const el = createShape(type, world, s.appState.currentStyle);
+    let startPoint = world;
+    let startBinding = null as DiagramElement["startBinding"];
+
+    if (type === "arrow") {
+      const snap = snapPointToAnchor(world, s.elements);
+      startPoint = snap.point;
+      startBinding = snap.binding;
+      setAnchorHints(shapesForAnchorHints(s.elements, world).map((el) => el.id));
+    }
+
+    const el = createShape(type, startPoint, s.appState.currentStyle);
+    if (type === "arrow") {
+      el.startBinding = startBinding;
+      el.endBinding = null;
+    }
     baselineRef.current = cloneElements(s.elements);
     draftingRef.current = [...s.elements, el];
     store.updateElementsLive(draftingRef.current);
-    dragRef.current = { kind: "draw", start: world, elementId: el.id };
+    dragRef.current = { kind: "draw", start: startPoint, elementId: el.id };
   }
 
   function onPointerMove(e: React.PointerEvent) {
@@ -322,6 +354,15 @@ export default function Canvas() {
 
     const world = worldFromEvent(e);
 
+    if (drag.kind === "none" && s.appState.currentTool === "arrow") {
+      const hints = shapesForAnchorHints(s.elements, world).map((el) => el.id);
+      const prev = anchorHintIdsRef.current.join(",");
+      const next = hints.join(",");
+      if (prev !== next) setAnchorHints(hints);
+      else redraw();
+      return;
+    }
+
     if (drag.kind === "marquee") {
       const box = normalizeRect(drag.start.x, drag.start.y, world.x, world.y);
       marqueeRef.current = box;
@@ -332,29 +373,65 @@ export default function Canvas() {
     }
 
     if (drag.kind === "point") {
-      const next = draftingRef.current.map((el) =>
-        el.id === drag.elementId ? moveArrowPoint(el, drag.pointIndex, world.x, world.y) : el,
-      );
+      const others = draftingRef.current.filter((e) => e.id !== drag.elementId);
+      setAnchorHints(shapesForAnchorHints(others, world).map((el) => el.id));
+
+      let next = draftingRef.current.map((el) => {
+        if (el.id !== drag.elementId) return el;
+        const last = (el.points?.length ?? 0) - 1;
+        const isEnd = drag.pointIndex === 0 || drag.pointIndex === last;
+        let target = world;
+        let binding = null as DiagramElement["startBinding"];
+        if (el.type === "arrow" && isEnd) {
+          const snap = snapPointToAnchor(world, others);
+          target = snap.point;
+          binding = snap.binding;
+        }
+        let updated = moveArrowPoint(el, drag.pointIndex, target.x, target.y);
+        if (el.type === "arrow") {
+          if (drag.pointIndex === 0) {
+            updated = { ...updated, startBinding: binding };
+          } else if (drag.pointIndex === last) {
+            updated = { ...updated, endBinding: binding };
+          }
+          updated = reconcileArrowBindings(updated, [...others, updated]);
+        }
+        return updated;
+      });
       draftingRef.current = next;
       store.updateElementsLive(next);
+      redraw();
       return;
     }
 
     if (drag.kind === "move") {
       const dx = world.x - drag.start.x;
       const dy = world.y - drag.start.y;
-      const next = draftingRef.current.map((el) => {
+      let next = draftingRef.current.map((el) => {
         const o = drag.origins[el.id];
         if (!o) return el;
-        return { ...el, x: o.x + dx, y: o.y + dy };
+        let moved: DiagramElement = { ...el, x: o.x + dx, y: o.y + dy };
+        // If the arrow itself moves without its bound shapes, detach those ends
+        if (moved.type === "arrow") {
+          if (moved.startBinding && !drag.origins[moved.startBinding.elementId]) {
+            moved = clearArrowBinding(moved, "start");
+          }
+          if (moved.endBinding && !drag.origins[moved.endBinding.elementId]) {
+            moved = clearArrowBinding(moved, "end");
+          }
+        }
+        return moved;
       });
+      next = updateAllArrowBindings(next);
       store.updateElementsLive(next);
       return;
     }
 
     if (drag.kind === "resize") {
-      const next = draftingRef.current.map((el) =>
-        el.id === drag.elementId ? resizeElement(el, drag.handle, world.x, world.y) : el,
+      const next = updateAllArrowBindings(
+        draftingRef.current.map((el) =>
+          el.id === drag.elementId ? resizeElement(el, drag.handle, world.x, world.y) : el,
+        ),
       );
       store.updateElementsLive(next);
       return;
@@ -368,6 +445,20 @@ export default function Canvas() {
           return { ...el, points };
         }
         if (el.type === "line" || el.type === "arrow") {
+          if (el.type === "arrow") {
+            const others = draftingRef.current.filter((e) => e.id !== el.id);
+            setAnchorHints(shapesForAnchorHints(others, world).map((sh) => sh.id));
+            const snap = snapPointToAnchor(world, others);
+            const startWorld = { x: el.x, y: el.y };
+            let updated: DiagramElement = {
+              ...setArrowWorldPoints(el, [startWorld, snap.point]),
+              startBinding: el.startBinding ?? null,
+              endBinding: snap.binding,
+              roughness: "solid",
+            };
+            updated = reconcileArrowBindings(updated, [...others, updated]);
+            return updated;
+          }
           return {
             ...el,
             points: [
@@ -376,6 +467,8 @@ export default function Canvas() {
             ],
             width: world.x - el.x,
             height: world.y - el.y,
+            startBinding: null,
+            endBinding: null,
           };
         }
         const n = normalizeRect(drag.start.x, drag.start.y, world.x, world.y);
@@ -391,6 +484,7 @@ export default function Canvas() {
       dragRef.current = { kind: "none" };
       return;
     }
+    setAnchorHints([]);
     const drag = dragRef.current;
     const s = store.getSnapshot();
 
@@ -412,19 +506,31 @@ export default function Canvas() {
           store.updateElementsLive(baselineRef.current);
         } else {
           let finalElements = s.elements;
-          // After placing an arrow, add a bend point so the curve is immediately editable
           if (el.type === "arrow") {
-            finalElements = s.elements.map((e) =>
-              e.id === el.id ? ensureCurveMidpoint(e) : e,
-            );
+            finalElements = s.elements.map((e) => {
+              if (e.id !== el.id) return e;
+              // Keep straight (2 points) by default — only bend when user chooses Curved
+              return tryBindArrowEnds({ ...e, roughness: "solid" }, s.elements);
+            });
+            finalElements = updateAllArrowBindings(finalElements);
           }
           store.commitElements(finalElements, baselineRef.current);
           store.setSelection([el.id]);
           store.setTool("selection");
         }
       }
-    } else if (drag.kind === "move" || drag.kind === "resize" || drag.kind === "point") {
-      store.commitElements(s.elements, baselineRef.current);
+    } else if (drag.kind === "move" || drag.kind === "resize") {
+      store.commitElements(updateAllArrowBindings(s.elements), baselineRef.current);
+    } else if (drag.kind === "point") {
+      let next = s.elements;
+      const el = s.elements.find((e) => e.id === drag.elementId);
+      if (el?.type === "arrow") {
+        next = s.elements.map((e) =>
+          e.id === el.id ? tryBindArrowEnds(e, s.elements) : e,
+        );
+        next = updateAllArrowBindings(next);
+      }
+      store.commitElements(next, baselineRef.current);
     } else if (drag.kind === "marquee") {
       const box = marqueeRef.current;
       if (box) {

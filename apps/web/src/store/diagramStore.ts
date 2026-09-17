@@ -6,9 +6,11 @@ import type {
   ElementStyle,
   ToolType,
 } from "@diagram-io/shared";
-import { DEFAULT_APP_STATE, DEFAULT_STYLE } from "@diagram-io/shared";
+import { DEFAULT_APP_STATE, DEFAULT_STYLE, TEXT_FONT_SIZES } from "@diagram-io/shared";
 import { addBendPoint, ensureCurveMidpoint, straightenArrow } from "../canvas/arrowUtils";
+import { clearBindingsToDeleted } from "../canvas/bindings";
 import { duplicateElement, uid } from "../canvas/geometry";
+import { measureText } from "../canvas/renderer";
 
 type SaveStatus = "idle" | "saving" | "saved" | "error";
 
@@ -119,9 +121,15 @@ export const store = {
     const currentStyle = { ...state.appState.currentStyle, ...partial };
     const selected = new Set(state.appState.selectedIds);
     if (selected.size > 0) {
-      const elements = state.elements.map((el) =>
-        selected.has(el.id) ? { ...el, ...partial } : el,
-      );
+      const elements = state.elements.map((el) => {
+        if (!selected.has(el.id)) return el;
+        // Arrows stay solid — ignore roughness changes
+        if (el.type === "arrow") {
+          const { roughness: _r, ...rest } = partial;
+          return { ...el, ...rest, roughness: "solid" as const };
+        }
+        return { ...el, ...partial };
+      });
       pushHistory(elements);
       setState({
         appState: { ...state.appState, currentStyle },
@@ -149,6 +157,26 @@ export const store = {
       dirty: true,
       saveStatus: "idle",
     });
+  },
+  setTextSize(textSize: AppState["textSize"]) {
+    const fontSize = TEXT_FONT_SIZES[textSize];
+    const selected = new Set(state.appState.selectedIds);
+    const hasText = state.elements.some((el) => selected.has(el.id) && el.type === "text");
+    if (hasText) {
+      const elements = state.elements.map((el) => {
+        if (!selected.has(el.id) || el.type !== "text") return el;
+        const size = measureText(el.text ?? "", fontSize);
+        return { ...el, fontSize, width: size.width, height: size.height };
+      });
+      pushHistory(elements);
+      setState({
+        appState: { ...state.appState, textSize },
+        dirty: true,
+        saveStatus: "idle",
+      });
+    } else {
+      setState({ appState: { ...state.appState, textSize } });
+    }
   },
   makeSelectedArrowsCurved() {
     const selected = new Set(state.appState.selectedIds);
@@ -210,7 +238,11 @@ export const store = {
   deleteSelected() {
     const ids = new Set(state.appState.selectedIds);
     if (ids.size === 0) return;
-    pushHistory(state.elements.filter((e) => !ids.has(e.id)));
+    const remaining = clearBindingsToDeleted(
+      state.elements.filter((e) => !ids.has(e.id)),
+      ids,
+    );
+    pushHistory(remaining);
     setState({ appState: { ...state.appState, selectedIds: [] } });
   },
   duplicateSelected() {

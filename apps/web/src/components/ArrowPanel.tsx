@@ -73,7 +73,9 @@ export default function ArrowPanel() {
       )}
 
       {appState.currentTool === "arrow" && selectedArrows.length === 0 && (
-        <p className="panel-hint">Draw an arrow, then bend it with control points.</p>
+        <p className="panel-hint">
+          Hover a shape to see anchors. Green center sticks to the middle; hollow dots are side midpoints.
+        </p>
       )}
     </aside>
   );

@@ -7,6 +7,7 @@ import {
   tangentAtEnd,
   tangentAtStart,
 } from "./arrowUtils";
+import { getShapeAnchors } from "./bindings";
 import { getBounds, getHandles } from "./geometry";
 
 const BACKGROUNDS: Record<
@@ -23,7 +24,7 @@ function resolveBackground(value: string | undefined): (typeof BACKGROUNDS)[Canv
 }
 
 function opts(el: DiagramElement) {
-  const solid = el.roughness === "solid";
+  const solid = el.type === "arrow" || el.roughness === "solid";
   return {
     seed: el.seed,
     stroke: el.strokeColor,
@@ -35,24 +36,52 @@ function opts(el: DiagramElement) {
   };
 }
 
-function drawArrowHead(
-  rc: RoughCanvas,
+function drawSolidPolyline(
+  ctx: CanvasRenderingContext2D,
+  points: { x: number; y: number }[],
+  stroke: string,
+  strokeWidth: number,
+) {
+  if (points.length < 2) return;
+  ctx.save();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = strokeWidth;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i++) {
+    ctx.lineTo(points[i].x, points[i].y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSolidArrowHead(
+  ctx: CanvasRenderingContext2D,
   tip: { x: number; y: number },
   angle: number,
   strokeWidth: number,
-  o: ReturnType<typeof opts>,
+  stroke: string,
 ) {
   const size = 12 + strokeWidth * 2;
-  const p1 = {
-    x: tip.x - size * Math.cos(angle - Math.PI / 6),
-    y: tip.y - size * Math.sin(angle - Math.PI / 6),
-  };
-  const p2 = {
-    x: tip.x - size * Math.cos(angle + Math.PI / 6),
-    y: tip.y - size * Math.sin(angle + Math.PI / 6),
-  };
-  rc.line(tip.x, tip.y, p1.x, p1.y, o);
-  rc.line(tip.x, tip.y, p2.x, p2.y, o);
+  ctx.save();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = strokeWidth;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(tip.x, tip.y);
+  ctx.lineTo(
+    tip.x - size * Math.cos(angle - Math.PI / 6),
+    tip.y - size * Math.sin(angle - Math.PI / 6),
+  );
+  ctx.moveTo(tip.x, tip.y);
+  ctx.lineTo(
+    tip.x - size * Math.cos(angle + Math.PI / 6),
+    tip.y - size * Math.sin(angle + Math.PI / 6),
+  );
+  ctx.stroke();
+  ctx.restore();
 }
 
 export function renderElement(rc: RoughCanvas, ctx: CanvasRenderingContext2D, el: DiagramElement) {
@@ -84,18 +113,29 @@ export function renderElement(rc: RoughCanvas, ctx: CanvasRenderingContext2D, el
       if (!el.points || el.points.length < 2) break;
       const world = getWorldPoints(el);
       const sampled = sampleCurveThroughPoints(world, 20);
-      const pathPts = sampled.map((p) => [p.x, p.y] as [number, number]);
-      if (pathPts.length >= 2) {
-        rc.linearPath(pathPts, { ...o, fill: undefined });
-      }
       if (el.type === "arrow") {
+        drawSolidPolyline(ctx, sampled, el.strokeColor, el.strokeWidth);
         const head = el.arrowhead ?? "end";
-        const end = world[world.length - 1];
-        drawArrowHead(rc, end, tangentAtEnd(world), el.strokeWidth, o);
+        drawSolidArrowHead(
+          ctx,
+          world[world.length - 1],
+          tangentAtEnd(world),
+          el.strokeWidth,
+          el.strokeColor,
+        );
         if (head === "both") {
-          const start = world[0];
-          // head points outward opposite to travel direction
-          drawArrowHead(rc, start, tangentAtStart(world) + Math.PI, el.strokeWidth, o);
+          drawSolidArrowHead(
+            ctx,
+            world[0],
+            tangentAtStart(world) + Math.PI,
+            el.strokeWidth,
+            el.strokeColor,
+          );
+        }
+      } else {
+        const pathPts = sampled.map((p) => [p.x, p.y] as [number, number]);
+        if (pathPts.length >= 2) {
+          rc.linearPath(pathPts, { ...o, fill: undefined });
         }
       }
       break;
@@ -197,6 +237,7 @@ export function drawScene(
   editingId?: string | null,
   marquee?: { x: number; y: number; width: number; height: number } | null,
   canvasBackground: CanvasBackground = "warm",
+  anchorHintIds: string[] = [],
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -261,6 +302,34 @@ export function drawScene(
     ctx.lineWidth = 1 / zoom;
     ctx.fillRect(marquee.x, marquee.y, marquee.width, marquee.height);
     ctx.strokeRect(marquee.x, marquee.y, marquee.width, marquee.height);
+    ctx.restore();
+  }
+
+  if (anchorHintIds.length > 0) {
+    const hintSet = new Set(anchorHintIds);
+    ctx.save();
+    for (const el of elements) {
+      if (!hintSet.has(el.id)) continue;
+      const anchors = getShapeAnchors(el);
+      for (const a of anchors) {
+        const r = (a.kind === "center" ? 5 : 4) / zoom;
+        ctx.beginPath();
+        ctx.arc(a.point.x, a.point.y, r, 0, Math.PI * 2);
+        if (a.kind === "center") {
+          ctx.fillStyle = "#0f6e56";
+          ctx.fill();
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 1.5 / zoom;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = "#fff";
+          ctx.fill();
+          ctx.strokeStyle = "#0f6e56";
+          ctx.lineWidth = 1.5 / zoom;
+          ctx.stroke();
+        }
+      }
+    }
     ctx.restore();
   }
 

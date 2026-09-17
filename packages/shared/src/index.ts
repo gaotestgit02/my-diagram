@@ -60,8 +60,28 @@ export const DiagramElementSchema = z.object({
   fontSize: z.number().optional(),
   seed: z.number(),
   arrowhead: ArrowheadSchema.optional(),
+  startBinding: z
+    .object({
+      elementId: z.string(),
+      anchor: z
+        .enum(["center", "top", "right", "bottom", "left", "auto"])
+        .default("auto"),
+    })
+    .optional()
+    .nullable(),
+  endBinding: z
+    .object({
+      elementId: z.string(),
+      anchor: z
+        .enum(["center", "top", "right", "bottom", "left", "auto"])
+        .default("auto"),
+    })
+    .optional()
+    .nullable(),
 });
 export type DiagramElement = z.infer<typeof DiagramElementSchema>;
+export type AnchorKind = "center" | "top" | "right" | "bottom" | "left" | "auto";
+export type ArrowBinding = { elementId: string; anchor: AnchorKind };
 
 export const AppStateSchema = z.object({
   zoom: z.number().default(1),
@@ -77,10 +97,25 @@ export const AppStateSchema = z.object({
   }),
   arrowhead: ArrowheadSchema.default("end"),
   canvasBackground: z.enum(["warm", "plain"]).default("warm"),
+  textSize: z.enum(["small", "medium", "large"]).default("medium"),
 });
 export type AppState = z.infer<typeof AppStateSchema>;
 
 export type CanvasBackground = AppState["canvasBackground"];
+export type TextSize = AppState["textSize"];
+
+export const TEXT_FONT_SIZES: Record<TextSize, number> = {
+  small: 18,
+  medium: 28,
+  large: 42,
+};
+
+export function textSizeFromFontSize(fontSize: number | undefined): TextSize {
+  if (!fontSize) return "medium";
+  if (fontSize <= 22) return "small";
+  if (fontSize >= 36) return "large";
+  return "medium";
+}
 
 export const DiagramListItemSchema = z.object({
   id: z.string().uuid(),
@@ -128,6 +163,7 @@ export const DEFAULT_APP_STATE: AppState = {
   },
   arrowhead: "end",
   canvasBackground: "warm",
+  textSize: "medium",
 };
 
 export const DEFAULT_STYLE: ElementStyle = DEFAULT_APP_STATE.currentStyle;
