@@ -141,6 +141,7 @@ export function drawScene(
   scrollY: number,
   zoom: number,
   editingId?: string | null,
+  marquee?: { x: number; y: number; width: number; height: number } | null,
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -194,6 +195,16 @@ export function drawScene(
     if (selectedIds.includes(el.id)) {
       drawSelection(ctx, el, zoom);
     }
+  }
+
+  if (marquee && (marquee.width > 0 || marquee.height > 0)) {
+    ctx.save();
+    ctx.fillStyle = "rgba(105, 101, 219, 0.12)";
+    ctx.strokeStyle = "#6965db";
+    ctx.lineWidth = 1 / zoom;
+    ctx.fillRect(marquee.x, marquee.y, marquee.width, marquee.height);
+    ctx.strokeRect(marquee.x, marquee.y, marquee.width, marquee.height);
+    ctx.restore();
   }
 
   ctx.restore();

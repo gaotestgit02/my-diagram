@@ -86,6 +86,26 @@ export function distToSegment(p: Point, a: Point, b: Point): number {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
+export function rectsIntersect(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+): boolean {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  );
+}
+
+export function elementsInMarquee(
+  elements: DiagramElement[],
+  marquee: { x: number; y: number; width: number; height: number },
+): DiagramElement[] {
+  if (marquee.width < 1 && marquee.height < 1) return [];
+  return elements.filter((el) => rectsIntersect(getBounds(el), marquee));
+}
+
 export function hitTest(el: DiagramElement, wx: number, wy: number, pad = 6): boolean {
   const bounds = getBounds(el);
 

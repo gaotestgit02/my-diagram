@@ -48,6 +48,18 @@ export function useKeyboard() {
         return;
       }
 
+      if (mod && key === "c") {
+        e.preventDefault();
+        store.copySelected();
+        return;
+      }
+
+      if (mod && key === "v") {
+        e.preventDefault();
+        store.pasteClipboard();
+        return;
+      }
+
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         store.deleteSelected();

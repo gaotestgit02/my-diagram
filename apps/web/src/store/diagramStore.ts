@@ -24,6 +24,9 @@ type StoreState = {
 type Listener = () => void;
 
 const MAX_HISTORY = 50;
+const PASTE_OFFSET = 16;
+
+let clipboard: DiagramElement[] = [];
 
 let state: StoreState = {
   diagramId: null,
@@ -175,6 +178,35 @@ export const store = {
     setState({
       appState: { ...state.appState, selectedIds: copies.map((c) => c.id) },
     });
+  },
+  copySelected() {
+    const ids = new Set(state.appState.selectedIds);
+    if (ids.size === 0) return false;
+    clipboard = state.elements
+      .filter((e) => ids.has(e.id))
+      .map((e) => ({
+        ...e,
+        points: e.points?.map((p) => ({ ...p })),
+      }));
+    return true;
+  },
+  pasteClipboard() {
+    if (clipboard.length === 0) return false;
+    const copies = clipboard.map((e) => duplicateElement(e, PASTE_OFFSET));
+    // Keep pasting further offset each time from last paste batch
+    clipboard = copies.map((e) => ({
+      ...e,
+      points: e.points?.map((p) => ({ ...p })),
+    }));
+    pushHistory([...state.elements, ...copies]);
+    setState({
+      appState: {
+        ...state.appState,
+        currentTool: "selection",
+        selectedIds: copies.map((c) => c.id),
+      },
+    });
+    return true;
   },
   undo() {
     if (state.past.length === 0) return;

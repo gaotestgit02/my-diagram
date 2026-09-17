@@ -4,6 +4,7 @@ import TextEditor from "../components/TextEditor";
 import { store, useStore } from "../store/diagramStore";
 import { drawScene, measureText } from "./renderer";
 import {
+  elementsInMarquee,
   getBounds,
   hitHandle,
   hitTestTop,
@@ -19,7 +20,8 @@ type DragMode =
   | { kind: "pan"; lastX: number; lastY: number }
   | { kind: "draw"; start: Point; elementId: string }
   | { kind: "move"; start: Point; origins: Record<string, { x: number; y: number; points?: Point[] }> }
-  | { kind: "resize"; handle: Handle; elementId: string };
+  | { kind: "resize"; handle: Handle; elementId: string }
+  | { kind: "marquee"; start: Point; baseIds: string[] };
 
 type TextSession = {
   id: string;
@@ -35,7 +37,9 @@ export default function Canvas() {
   const draftingRef = useRef<DiagramElement[]>([]);
   const baselineRef = useRef<DiagramElement[]>([]);
   const textSessionRef = useRef<TextSession | null>(null);
+  const marqueeRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [, setMarqueeTick] = useState(0);
 
   function cloneElements(els: DiagramElement[]) {
     return els.map((e) => ({ ...e, points: e.points?.map((p) => ({ ...p })) }));
@@ -53,6 +57,7 @@ export default function Canvas() {
       s.appState.scrollY,
       s.appState.zoom,
       skipId ?? editingId,
+      marqueeRef.current,
     );
   }
 
@@ -221,11 +226,17 @@ export default function Canvas() {
 
       const hit = hitTestTop(s.elements, world.x, world.y);
       if (hit) {
-        const ids = e.shiftKey
-          ? s.appState.selectedIds.includes(hit.id)
+        let ids: string[];
+        if (e.shiftKey) {
+          ids = s.appState.selectedIds.includes(hit.id)
             ? s.appState.selectedIds.filter((id) => id !== hit.id)
-            : [...s.appState.selectedIds, hit.id]
-          : [hit.id];
+            : [...s.appState.selectedIds, hit.id];
+        } else if (s.appState.selectedIds.includes(hit.id)) {
+          // Keep multi-selection so the group can be moved together
+          ids = s.appState.selectedIds;
+        } else {
+          ids = [hit.id];
+        }
         store.setSelection(ids);
         const origins: Record<string, { x: number; y: number; points?: Point[] }> = {};
         for (const el of s.elements) {
@@ -241,8 +252,15 @@ export default function Canvas() {
         baselineRef.current = cloneElements(s.elements);
         draftingRef.current = s.elements;
       } else {
-        store.setSelection([]);
-        dragRef.current = { kind: "none" };
+        const baseIds = e.shiftKey ? [...s.appState.selectedIds] : [];
+        if (!e.shiftKey) store.setSelection([]);
+        marqueeRef.current = { x: world.x, y: world.y, width: 0, height: 0 };
+        dragRef.current = {
+          kind: "marquee",
+          start: world,
+          baseIds,
+        };
+        setMarqueeTick((n) => n + 1);
       }
       return;
     }
@@ -269,6 +287,15 @@ export default function Canvas() {
     }
 
     const world = worldFromEvent(e);
+
+    if (drag.kind === "marquee") {
+      const box = normalizeRect(drag.start.x, drag.start.y, world.x, world.y);
+      marqueeRef.current = box;
+      const hitIds = elementsInMarquee(s.elements, box).map((el) => el.id);
+      store.setSelection(Array.from(new Set([...drag.baseIds, ...hitIds])));
+      redraw();
+      return;
+    }
 
     if (drag.kind === "move") {
       const dx = world.x - drag.start.x;
@@ -344,6 +371,15 @@ export default function Canvas() {
       }
     } else if (drag.kind === "move" || drag.kind === "resize") {
       store.commitElements(s.elements, baselineRef.current);
+    } else if (drag.kind === "marquee") {
+      const box = marqueeRef.current;
+      if (box) {
+        const hitIds = elementsInMarquee(s.elements, box).map((el) => el.id);
+        store.setSelection(Array.from(new Set([...drag.baseIds, ...hitIds])));
+      }
+      marqueeRef.current = null;
+      setMarqueeTick((n) => n + 1);
+      redraw();
     }
 
     dragRef.current = { kind: "none" };
