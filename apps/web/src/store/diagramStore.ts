@@ -1,0 +1,227 @@
+import { useSyncExternalStore } from "react";
+import type {
+  AppState,
+  DiagramElement,
+  ElementStyle,
+  ToolType,
+} from "@diagram-io/shared";
+import { DEFAULT_APP_STATE, DEFAULT_STYLE } from "@diagram-io/shared";
+import { duplicateElement, uid } from "../canvas/geometry";
+
+type SaveStatus = "idle" | "saving" | "saved" | "error";
+
+type StoreState = {
+  diagramId: string | null;
+  name: string;
+  elements: DiagramElement[];
+  appState: AppState;
+  past: DiagramElement[][];
+  future: DiagramElement[][];
+  saveStatus: SaveStatus;
+  dirty: boolean;
+};
+
+type Listener = () => void;
+
+const MAX_HISTORY = 50;
+
+let state: StoreState = {
+  diagramId: null,
+  name: "Untitled",
+  elements: [],
+  appState: { ...DEFAULT_APP_STATE, currentStyle: { ...DEFAULT_STYLE } },
+  past: [],
+  future: [],
+  saveStatus: "idle",
+  dirty: false,
+};
+
+const listeners = new Set<Listener>();
+
+function emit() {
+  for (const l of listeners) l();
+}
+
+function setState(partial: Partial<StoreState>) {
+  state = { ...state, ...partial };
+  emit();
+}
+
+function pushHistory(elements: DiagramElement[]) {
+  const past = [...state.past, state.elements.map((e) => ({ ...e, points: e.points?.map((p) => ({ ...p })) }))];
+  if (past.length > MAX_HISTORY) past.shift();
+  setState({ past, future: [], elements, dirty: true, saveStatus: "idle" });
+}
+
+export const store = {
+  subscribe(listener: Listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  getSnapshot(): StoreState {
+    return state;
+  },
+  load(diagram: {
+    id: string;
+    name: string;
+    elements: DiagramElement[];
+    appState: Partial<AppState>;
+  }) {
+    setState({
+      diagramId: diagram.id,
+      name: diagram.name,
+      elements: diagram.elements,
+      appState: {
+        ...DEFAULT_APP_STATE,
+        ...diagram.appState,
+        currentStyle: {
+          ...DEFAULT_STYLE,
+          ...(diagram.appState.currentStyle ?? {}),
+        },
+        selectedIds: [],
+      },
+      past: [],
+      future: [],
+      dirty: false,
+      saveStatus: "saved",
+    });
+  },
+  reset() {
+    setState({
+      diagramId: null,
+      name: "Untitled",
+      elements: [],
+      appState: { ...DEFAULT_APP_STATE, currentStyle: { ...DEFAULT_STYLE } },
+      past: [],
+      future: [],
+      dirty: false,
+      saveStatus: "idle",
+    });
+  },
+  setName(name: string) {
+    setState({ name, dirty: true, saveStatus: "idle" });
+  },
+  setTool(tool: ToolType) {
+    setState({
+      appState: {
+        ...state.appState,
+        currentTool: tool,
+        selectedIds: tool === "selection" ? state.appState.selectedIds : [],
+      },
+    });
+  },
+  setStyle(partial: Partial<ElementStyle>) {
+    const currentStyle = { ...state.appState.currentStyle, ...partial };
+    const selected = new Set(state.appState.selectedIds);
+    if (selected.size > 0) {
+      const elements = state.elements.map((el) =>
+        selected.has(el.id) ? { ...el, ...partial } : el,
+      );
+      pushHistory(elements);
+      setState({
+        appState: { ...state.appState, currentStyle },
+      });
+    } else {
+      setState({ appState: { ...state.appState, currentStyle } });
+    }
+  },
+  setSelection(ids: string[]) {
+    setState({ appState: { ...state.appState, selectedIds: ids } });
+  },
+  setCamera(scrollX: number, scrollY: number, zoom?: number) {
+    setState({
+      appState: {
+        ...state.appState,
+        scrollX,
+        scrollY,
+        zoom: zoom ?? state.appState.zoom,
+      },
+      dirty: true,
+    });
+  },
+  setElements(elements: DiagramElement[], recordHistory = true) {
+    if (recordHistory) pushHistory(elements);
+    else setState({ elements, dirty: true, saveStatus: "idle" });
+  },
+  updateElementsLive(elements: DiagramElement[]) {
+    setState({ elements, dirty: true, saveStatus: "idle" });
+  },
+  commitElements(elements: DiagramElement[], baseline?: DiagramElement[]) {
+    const snapshot = (baseline ?? state.elements).map((e) => ({
+      ...e,
+      points: e.points?.map((p) => ({ ...p })),
+    }));
+    const past = [...state.past, snapshot];
+    if (past.length > MAX_HISTORY) past.shift();
+    setState({
+      past,
+      future: [],
+      elements,
+      dirty: true,
+      saveStatus: "idle",
+    });
+  },
+  deleteSelected() {
+    const ids = new Set(state.appState.selectedIds);
+    if (ids.size === 0) return;
+    pushHistory(state.elements.filter((e) => !ids.has(e.id)));
+    setState({ appState: { ...state.appState, selectedIds: [] } });
+  },
+  duplicateSelected() {
+    const ids = new Set(state.appState.selectedIds);
+    if (ids.size === 0) return;
+    const copies = state.elements.filter((e) => ids.has(e.id)).map((e) => duplicateElement(e));
+    pushHistory([...state.elements, ...copies]);
+    setState({
+      appState: { ...state.appState, selectedIds: copies.map((c) => c.id) },
+    });
+  },
+  undo() {
+    if (state.past.length === 0) return;
+    const previous = state.past[state.past.length - 1];
+    const past = state.past.slice(0, -1);
+    setState({
+      past,
+      future: [state.elements, ...state.future],
+      elements: previous,
+      dirty: true,
+      saveStatus: "idle",
+      appState: { ...state.appState, selectedIds: [] },
+    });
+  },
+  redo() {
+    if (state.future.length === 0) return;
+    const [next, ...future] = state.future;
+    setState({
+      past: [...state.past, state.elements],
+      future,
+      elements: next,
+      dirty: true,
+      saveStatus: "idle",
+      appState: { ...state.appState, selectedIds: [] },
+    });
+  },
+  setSaveStatus(saveStatus: SaveStatus) {
+    setState({ saveStatus, dirty: saveStatus === "saved" ? false : state.dirty });
+  },
+  replaceFromImport(elements: DiagramElement[], appState?: Partial<AppState>) {
+    pushHistory(elements);
+    if (appState) {
+      setState({
+        appState: {
+          ...state.appState,
+          ...appState,
+          currentStyle: {
+            ...state.appState.currentStyle,
+            ...(appState.currentStyle ?? {}),
+          },
+        },
+      });
+    }
+  },
+  newElementId: uid,
+};
+
+export function useStore(): StoreState {
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+}
