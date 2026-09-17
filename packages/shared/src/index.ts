@@ -26,6 +26,9 @@ export type ElementType = z.infer<typeof ElementTypeSchema>;
 export const RoughnessSchema = z.enum(["rough", "solid"]);
 export type Roughness = z.infer<typeof RoughnessSchema>;
 
+export const ArrowheadSchema = z.enum(["end", "both"]);
+export type Arrowhead = z.infer<typeof ArrowheadSchema>;
+
 export const StyleSchema = z.object({
   strokeColor: z.string(),
   fillColor: z.string(),
@@ -56,6 +59,7 @@ export const DiagramElementSchema = z.object({
   text: z.string().optional(),
   fontSize: z.number().optional(),
   seed: z.number(),
+  arrowhead: ArrowheadSchema.optional(),
 });
 export type DiagramElement = z.infer<typeof DiagramElementSchema>;
 
@@ -71,8 +75,12 @@ export const AppStateSchema = z.object({
     strokeWidth: 2,
     roughness: "rough",
   }),
+  arrowhead: ArrowheadSchema.default("end"),
+  canvasBackground: z.enum(["warm", "plain"]).default("warm"),
 });
 export type AppState = z.infer<typeof AppStateSchema>;
+
+export type CanvasBackground = AppState["canvasBackground"];
 
 export const DiagramListItemSchema = z.object({
   id: z.string().uuid(),
@@ -118,6 +126,8 @@ export const DEFAULT_APP_STATE: AppState = {
     strokeWidth: 2,
     roughness: "rough",
   },
+  arrowhead: "end",
+  canvasBackground: "warm",
 };
 
 export const DEFAULT_STYLE: ElementStyle = DEFAULT_APP_STATE.currentStyle;

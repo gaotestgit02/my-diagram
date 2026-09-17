@@ -14,6 +14,12 @@ import {
   seed,
   type Handle,
 } from "./geometry";
+import {
+  ensureCurveMidpoint,
+  hitArrowPoint,
+  insertBendNear,
+  moveArrowPoint,
+} from "./arrowUtils";
 
 type DragMode =
   | { kind: "none" }
@@ -21,7 +27,8 @@ type DragMode =
   | { kind: "draw"; start: Point; elementId: string }
   | { kind: "move"; start: Point; origins: Record<string, { x: number; y: number; points?: Point[] }> }
   | { kind: "resize"; handle: Handle; elementId: string }
-  | { kind: "marquee"; start: Point; baseIds: string[] };
+  | { kind: "marquee"; start: Point; baseIds: string[] }
+  | { kind: "point"; elementId: string; pointIndex: number };
 
 type TextSession = {
   id: string;
@@ -58,12 +65,21 @@ export default function Canvas() {
       s.appState.zoom,
       skipId ?? editingId,
       marqueeRef.current,
+      s.appState.canvasBackground ?? "warm",
     );
   }
 
   useEffect(() => {
     redraw(editingId);
-  }, [elements, appState.selectedIds, appState.scrollX, appState.scrollY, appState.zoom, editingId]);
+  }, [
+    elements,
+    appState.selectedIds,
+    appState.scrollX,
+    appState.scrollY,
+    appState.zoom,
+    appState.canvasBackground,
+    editingId,
+  ]);
 
   useEffect(() => {
     const onResize = () => redraw();
@@ -122,7 +138,16 @@ export default function Canvas() {
     };
 
     if (type === "line" || type === "arrow") {
-      return { ...base, points: [{ x: 0, y: 0 }, { x: 0, y: 0 }] };
+      return {
+        ...base,
+        points: [
+          { x: 0, y: 0 },
+          { x: 0, y: 0 },
+        ],
+        ...(type === "arrow"
+          ? { arrowhead: store.getSnapshot().appState.arrowhead ?? "end" }
+          : {}),
+      };
     }
     if (type === "freedraw") {
       return { ...base, points: [{ x: 0, y: 0 }] };
@@ -215,6 +240,15 @@ export default function Canvas() {
     if (s.appState.currentTool === "selection") {
       const selected = s.elements.find((el) => s.appState.selectedIds.includes(el.id));
       if (selected && s.appState.selectedIds.length === 1) {
+        if (selected.type === "arrow" || selected.type === "line") {
+          const pointIndex = hitArrowPoint(selected, world.x, world.y, s.appState.zoom);
+          if (pointIndex != null) {
+            dragRef.current = { kind: "point", elementId: selected.id, pointIndex };
+            baselineRef.current = cloneElements(s.elements);
+            draftingRef.current = s.elements;
+            return;
+          }
+        }
         const handle = hitHandle(selected, world.x, world.y, s.appState.zoom);
         if (handle) {
           dragRef.current = { kind: "resize", handle, elementId: selected.id };
@@ -297,6 +331,15 @@ export default function Canvas() {
       return;
     }
 
+    if (drag.kind === "point") {
+      const next = draftingRef.current.map((el) =>
+        el.id === drag.elementId ? moveArrowPoint(el, drag.pointIndex, world.x, world.y) : el,
+      );
+      draftingRef.current = next;
+      store.updateElementsLive(next);
+      return;
+    }
+
     if (drag.kind === "move") {
       const dx = world.x - drag.start.x;
       const dy = world.y - drag.start.y;
@@ -362,14 +405,25 @@ export default function Canvas() {
           bounds.width < 3 &&
           bounds.height < 3;
         const shortStroke = el.type === "freedraw" && (el.points?.length ?? 0) < 2;
-        if (tooSmall || shortStroke) {
+        const shortArrow =
+          (el.type === "arrow" || el.type === "line") &&
+          Math.hypot(el.width, el.height) < 4;
+        if (tooSmall || shortStroke || shortArrow) {
           store.updateElementsLive(baselineRef.current);
         } else {
-          store.commitElements(s.elements, baselineRef.current);
+          let finalElements = s.elements;
+          // After placing an arrow, add a bend point so the curve is immediately editable
+          if (el.type === "arrow") {
+            finalElements = s.elements.map((e) =>
+              e.id === el.id ? ensureCurveMidpoint(e) : e,
+            );
+          }
+          store.commitElements(finalElements, baselineRef.current);
           store.setSelection([el.id]);
+          store.setTool("selection");
         }
       }
-    } else if (drag.kind === "move" || drag.kind === "resize") {
+    } else if (drag.kind === "move" || drag.kind === "resize" || drag.kind === "point") {
       store.commitElements(s.elements, baselineRef.current);
     } else if (drag.kind === "marquee") {
       const box = marqueeRef.current;
@@ -404,6 +458,17 @@ export default function Canvas() {
     if (hit?.type === "text") {
       dragRef.current = { kind: "none" };
       beginTextEdit(hit, false, cloneElements(s.elements));
+      return;
+    }
+    if (hit?.type === "arrow") {
+      dragRef.current = { kind: "none" };
+      const baseline = cloneElements(s.elements);
+      const next = s.elements.map((el) =>
+        el.id === hit.id ? insertBendNear(ensureCurveMidpoint(el), world) : el,
+      );
+      store.commitElements(next, baseline);
+      store.setSelection([hit.id]);
+      store.setTool("selection");
     }
   }
 

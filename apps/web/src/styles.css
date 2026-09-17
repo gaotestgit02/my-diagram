@@ -368,12 +368,28 @@ button {
   font-family: var(--font);
 }
 
-.style-panel {
+.right-panels {
   position: absolute;
   right: 1rem;
   top: 5.2rem;
   z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
   width: 180px;
+  pointer-events: none;
+}
+
+.right-panels > * {
+  pointer-events: auto;
+}
+
+.style-panel {
+  position: relative;
+  right: auto;
+  top: auto;
+  z-index: auto;
+  width: 100%;
   padding: 0.9rem;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -382,6 +398,22 @@ button {
   display: grid;
   gap: 0.9rem;
   backdrop-filter: blur(10px);
+}
+
+.arrow-panel {
+  width: 100%;
+}
+
+.panel-hint {
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.full-chip {
+  width: 100%;
+  justify-content: center;
 }
 
 .style-title {
@@ -441,12 +473,15 @@ button {
     overflow-x: auto;
   }
 
-  .style-panel {
+  .right-panels {
     top: auto;
     bottom: 0.75rem;
     right: 0.75rem;
     left: 0.75rem;
     width: auto;
+  }
+
+  .style-panel {
     grid-template-columns: repeat(2, 1fr);
   }
 

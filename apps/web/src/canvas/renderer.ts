@@ -1,7 +1,26 @@
 import rough from "roughjs";
 import type { RoughCanvas } from "roughjs/bin/canvas";
-import type { DiagramElement } from "@diagram-io/shared";
+import type { CanvasBackground, DiagramElement } from "@diagram-io/shared";
+import {
+  getWorldPoints,
+  sampleCurveThroughPoints,
+  tangentAtEnd,
+  tangentAtStart,
+} from "./arrowUtils";
 import { getBounds, getHandles } from "./geometry";
+
+const BACKGROUNDS: Record<
+  CanvasBackground,
+  { fill: string; grid: string; showGrid: boolean }
+> = {
+  warm: { fill: "#f8f7f4", grid: "#e8e6e1", showGrid: true },
+  plain: { fill: "#f8f7f4", grid: "#e8e6e1", showGrid: false },
+};
+
+function resolveBackground(value: string | undefined): (typeof BACKGROUNDS)[CanvasBackground] {
+  if (value === "plain" || value === "white") return BACKGROUNDS.plain;
+  return BACKGROUNDS.warm;
+}
 
 function opts(el: DiagramElement) {
   const solid = el.roughness === "solid";
@@ -14,6 +33,26 @@ function opts(el: DiagramElement) {
     roughness: solid ? 0 : 1.2,
     bowing: solid ? 0 : 1,
   };
+}
+
+function drawArrowHead(
+  rc: RoughCanvas,
+  tip: { x: number; y: number },
+  angle: number,
+  strokeWidth: number,
+  o: ReturnType<typeof opts>,
+) {
+  const size = 12 + strokeWidth * 2;
+  const p1 = {
+    x: tip.x - size * Math.cos(angle - Math.PI / 6),
+    y: tip.y - size * Math.sin(angle - Math.PI / 6),
+  };
+  const p2 = {
+    x: tip.x - size * Math.cos(angle + Math.PI / 6),
+    y: tip.y - size * Math.sin(angle + Math.PI / 6),
+  };
+  rc.line(tip.x, tip.y, p1.x, p1.y, o);
+  rc.line(tip.x, tip.y, p2.x, p2.y, o);
 }
 
 export function renderElement(rc: RoughCanvas, ctx: CanvasRenderingContext2D, el: DiagramElement) {
@@ -43,26 +82,21 @@ export function renderElement(rc: RoughCanvas, ctx: CanvasRenderingContext2D, el
     case "line":
     case "arrow": {
       if (!el.points || el.points.length < 2) break;
-      const a = el.points[0];
-      const b = el.points[1];
-      const x1 = el.x + a.x;
-      const y1 = el.y + a.y;
-      const x2 = el.x + b.x;
-      const y2 = el.y + b.y;
-      rc.line(x1, y1, x2, y2, o);
+      const world = getWorldPoints(el);
+      const sampled = sampleCurveThroughPoints(world, 20);
+      const pathPts = sampled.map((p) => [p.x, p.y] as [number, number]);
+      if (pathPts.length >= 2) {
+        rc.linearPath(pathPts, { ...o, fill: undefined });
+      }
       if (el.type === "arrow") {
-        const angle = Math.atan2(y2 - y1, x2 - x1);
-        const size = 12 + el.strokeWidth * 2;
-        const p1 = {
-          x: x2 - size * Math.cos(angle - Math.PI / 6),
-          y: y2 - size * Math.sin(angle - Math.PI / 6),
-        };
-        const p2 = {
-          x: x2 - size * Math.cos(angle + Math.PI / 6),
-          y: y2 - size * Math.sin(angle + Math.PI / 6),
-        };
-        rc.line(x2, y2, p1.x, p1.y, o);
-        rc.line(x2, y2, p2.x, p2.y, o);
+        const head = el.arrowhead ?? "end";
+        const end = world[world.length - 1];
+        drawArrowHead(rc, end, tangentAtEnd(world), el.strokeWidth, o);
+        if (head === "both") {
+          const start = world[0];
+          // head points outward opposite to travel direction
+          drawArrowHead(rc, start, tangentAtStart(world) + Math.PI, el.strokeWidth, o);
+        }
       }
       break;
     }
@@ -100,7 +134,27 @@ export function drawSelection(
   ctx.strokeRect(b.x, b.y, b.width, b.height);
   ctx.setLineDash([]);
 
-  if (el.type !== "freedraw" && el.type !== "line" && el.type !== "arrow" && el.type !== "text") {
+  if (el.type === "arrow" || el.type === "line") {
+    const pts = getWorldPoints(el);
+    const size = 8 / zoom;
+    ctx.lineWidth = 1.5 / zoom;
+    pts.forEach((p, i) => {
+      const isMid = i > 0 && i < pts.length - 1;
+      if (isMid) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, size * 0.65, 0, Math.PI * 2);
+        ctx.fillStyle = "#6965db";
+        ctx.fill();
+        ctx.strokeStyle = "#fff";
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = "#fff";
+        ctx.strokeStyle = "#6965db";
+        ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
+        ctx.strokeRect(p.x - size / 2, p.y - size / 2, size, size);
+      }
+    });
+  } else if (el.type !== "freedraw" && el.type !== "text") {
     const handles = getHandles(el);
     const size = 8 / zoom;
     ctx.fillStyle = "#fff";
@@ -142,6 +196,7 @@ export function drawScene(
   zoom: number,
   editingId?: string | null,
   marquee?: { x: number; y: number; width: number; height: number } | null,
+  canvasBackground: CanvasBackground = "warm",
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -157,26 +212,28 @@ export function drawScene(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  // subtle grid
+  const bg = resolveBackground(canvasBackground);
   ctx.save();
-  ctx.fillStyle = "#f8f7f4";
+  ctx.fillStyle = bg.fill;
   ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = "#e8e6e1";
-  ctx.lineWidth = 1;
-  const grid = 20 * zoom;
-  const ox = scrollX % grid;
-  const oy = scrollY % grid;
-  for (let x = ox; x < w; x += grid) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, h);
-    ctx.stroke();
-  }
-  for (let y = oy; y < h; y += grid) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
+  if (bg.showGrid) {
+    ctx.strokeStyle = bg.grid;
+    ctx.lineWidth = 1;
+    const grid = 20 * zoom;
+    const ox = scrollX % grid;
+    const oy = scrollY % grid;
+    for (let x = ox; x < w; x += grid) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    for (let y = oy; y < h; y += grid) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 
@@ -212,17 +269,18 @@ export function drawScene(
 
 export function exportPng(
   elements: DiagramElement[],
-  width = 1600,
-  height = 900,
+  canvasBackground: CanvasBackground = "warm",
 ): string {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
-  drawScene(canvas, elements, [], width / 2, height / 2, 1);
-  // re-center based on bounds
-  if (elements.length === 0) return canvas.toDataURL("image/png");
+  const fill = resolveBackground(canvasBackground).fill;
+  if (elements.length === 0) {
+    const empty = document.createElement("canvas");
+    empty.width = 400;
+    empty.height = 300;
+    const ctx = empty.getContext("2d")!;
+    ctx.fillStyle = fill;
+    ctx.fillRect(0, 0, empty.width, empty.height);
+    return empty.toDataURL("image/png");
+  }
 
   let minX = Infinity;
   let minY = Infinity;
@@ -238,10 +296,11 @@ export function exportPng(
   const pad = 40;
   const bw = maxX - minX + pad * 2;
   const bh = maxY - minY + pad * 2;
+  const canvas = document.createElement("canvas");
   canvas.width = Math.max(200, Math.ceil(bw));
   canvas.height = Math.max(200, Math.ceil(bh));
   const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#f8f7f4";
+  ctx.fillStyle = fill;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.translate(-minX + pad, -minY + pad);
   const rc = rough.canvas(canvas);

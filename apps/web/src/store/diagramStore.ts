@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from "react";
 import type {
   AppState,
+  Arrowhead,
   DiagramElement,
   ElementStyle,
   ToolType,
 } from "@diagram-io/shared";
 import { DEFAULT_APP_STATE, DEFAULT_STYLE } from "@diagram-io/shared";
+import { addBendPoint, ensureCurveMidpoint, straightenArrow } from "../canvas/arrowUtils";
 import { duplicateElement, uid } from "../canvas/geometry";
 
 type SaveStatus = "idle" | "saving" | "saved" | "error";
@@ -127,6 +129,47 @@ export const store = {
     } else {
       setState({ appState: { ...state.appState, currentStyle } });
     }
+  },
+  setArrowhead(arrowhead: Arrowhead) {
+    const selected = new Set(state.appState.selectedIds);
+    const hasArrow = state.elements.some((el) => selected.has(el.id) && el.type === "arrow");
+    if (hasArrow) {
+      const elements = state.elements.map((el) =>
+        selected.has(el.id) && el.type === "arrow" ? { ...el, arrowhead } : el,
+      );
+      pushHistory(elements);
+      setState({ appState: { ...state.appState, arrowhead } });
+    } else {
+      setState({ appState: { ...state.appState, arrowhead } });
+    }
+  },
+  setCanvasBackground(canvasBackground: AppState["canvasBackground"]) {
+    setState({
+      appState: { ...state.appState, canvasBackground },
+      dirty: true,
+      saveStatus: "idle",
+    });
+  },
+  makeSelectedArrowsCurved() {
+    const selected = new Set(state.appState.selectedIds);
+    const elements = state.elements.map((el) =>
+      selected.has(el.id) && el.type === "arrow" ? ensureCurveMidpoint(el) : el,
+    );
+    pushHistory(elements);
+  },
+  makeSelectedArrowsStraight() {
+    const selected = new Set(state.appState.selectedIds);
+    const elements = state.elements.map((el) =>
+      selected.has(el.id) && el.type === "arrow" ? straightenArrow(el) : el,
+    );
+    pushHistory(elements);
+  },
+  addBendToSelectedArrows() {
+    const selected = new Set(state.appState.selectedIds);
+    const elements = state.elements.map((el) =>
+      selected.has(el.id) && el.type === "arrow" ? addBendPoint(ensureCurveMidpoint(el)) : el,
+    );
+    pushHistory(elements);
   },
   setSelection(ids: string[]) {
     setState({ appState: { ...state.appState, selectedIds: ids } });

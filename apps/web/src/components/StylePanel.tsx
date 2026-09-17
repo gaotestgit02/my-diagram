@@ -83,6 +83,26 @@ export default function StylePanel() {
           </button>
         </div>
       </div>
+
+      <div className="style-group">
+        <span className="style-title">Canvas</span>
+        <div className="chip-row">
+          <button
+            type="button"
+            className={appState.canvasBackground !== "plain" ? "chip active" : "chip"}
+            onClick={() => store.setCanvasBackground("warm")}
+          >
+            Warm
+          </button>
+          <button
+            type="button"
+            className={appState.canvasBackground === "plain" ? "chip active" : "chip"}
+            onClick={() => store.setCanvasBackground("plain")}
+          >
+            Plain
+          </button>
+        </div>
+      </div>
     </aside>
   );
 }

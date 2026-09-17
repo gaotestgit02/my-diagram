@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import Canvas from "../canvas/Canvas";
+import ArrowPanel from "../components/ArrowPanel";
 import StylePanel from "../components/StylePanel";
 import Toolbar from "../components/Toolbar";
 import TopBar from "../components/TopBar";
@@ -71,7 +72,10 @@ export default function EditorPage() {
         <div className="canvas-wrap">
           <Canvas />
         </div>
-        <StylePanel />
+        <div className="right-panels">
+          <StylePanel />
+          <ArrowPanel />
+        </div>
       </div>
     </div>
   );

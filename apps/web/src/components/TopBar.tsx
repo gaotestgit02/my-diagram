@@ -28,7 +28,7 @@ export default function TopBar({ onSaved }: Props) {
   }
 
   function downloadPng() {
-    const dataUrl = exportPng(elements);
+    const dataUrl = exportPng(elements, appState.canvasBackground ?? "warm");
     const a = document.createElement("a");
     a.href = dataUrl;
     a.download = `${name || "diagram"}.png`;

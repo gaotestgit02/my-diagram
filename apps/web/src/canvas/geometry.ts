@@ -1,4 +1,5 @@
 import type { DiagramElement, Point } from "@diagram-io/shared";
+import { getWorldPoints, sampleCurveThroughPoints } from "./arrowUtils";
 
 export function uid(): string {
   return crypto.randomUUID();
@@ -123,9 +124,14 @@ export function hitTest(el: DiagramElement, wx: number, wy: number, pad = 6): bo
   }
 
   if ((el.type === "line" || el.type === "arrow") && el.points && el.points.length >= 2) {
-    const a = { x: el.x + el.points[0].x, y: el.y + el.points[0].y };
-    const b = { x: el.x + el.points[1].x, y: el.y + el.points[1].y };
-    return distToSegment({ x: wx, y: wy }, a, b) <= pad + el.strokeWidth;
+    const world = getWorldPoints(el);
+    const sampled = sampleCurveThroughPoints(world, 12);
+    for (let i = 1; i < sampled.length; i++) {
+      if (distToSegment({ x: wx, y: wy }, sampled[i - 1], sampled[i]) <= pad + el.strokeWidth) {
+        return true;
+      }
+    }
+    return false;
   }
 
   if (el.type === "ellipse") {
