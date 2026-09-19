@@ -1,0 +1,32 @@
+# Join the shared Docker network used by Postgres (and other containers).
+# Service DNS name on that network: diagram-io
+# (reachable as http://diagram-io:3000 from other containers on myrepose_net)
+#
+# Postgres on that network is reachable as postgres18:5432 (container port,
+# NOT host port 5433). Set DATABASE_URL accordingly — see .env.docker.example.
+#
+#   pnpm docker:compose          # build + start detached
+#   pnpm docker:compose:down
+#   docker compose logs -f diagram-io
+
+services:
+  diagram-io:
+    build: .
+    image: diagram-io
+    container_name: diagram-io
+    restart: unless-stopped
+    # ports:
+    #   # Host access at localhost:3030 (or whatever you set)
+    #   - "${DOCKER_PORT:-3030}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      # Prefer DOCKER_DATABASE_URL so local .env (localhost:5433) is not used as-is.
+      # On myrepose_net use the Postgres service name + internal port 5432.
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql://postgres:YOUR_PASSWORD@postgres18:5432/diagram-io}
+    networks:
+      - myrepose_net
+
+networks:
+  myrepose_net:
+    external: true

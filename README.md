@@ -34,11 +34,33 @@ pnpm db:migrate
 ## Develop
 
 ```bash
+pnpm install
+pnpm --filter @diagram-io/shared build   # once (or use `pnpm dev`, which builds shared first)
+pnpm db:migrate
 pnpm dev
 ```
 
 - Web: http://localhost:5173  
 - API: http://localhost:3001 (`/api` proxied from Vite)
+
+## Docker (myrepose_net)
+
+Same pattern as job-app-tracker / epi_personal: one container serves the SPA + API, joins the shared Postgres network.
+
+```bash
+# Put DOCKER_DATABASE_URL in a repo-root .env (see .env.docker.example)
+pnpm docker:compose
+pnpm docker:compose:logs
+pnpm docker:compose:down
+```
+
+Or build and run against host-mapped Postgres:
+
+```bash
+pnpm docker:up          # build + run on localhost:3030
+```
+
+On `myrepose_net` the service is reachable as `http://diagram-io:3000`.
 
 ## Features
 

@@ -3,6 +3,9 @@ dist
 build
 .env
 .env.local
+.env.*
+!.env.example
+!.env.docker.example
 *.log
 .DS_Store
 .turbo
