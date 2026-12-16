@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { DiagramElement } from "@diagram-io/shared";
-import { TEXT_FONT_SIZES } from "@diagram-io/shared";
+import { TEXT_FONT_SIZES, TEXT_LINE_HEIGHT } from "@diagram-io/shared";
 import { measureText } from "../canvas/renderer";
 
 type Props = {
@@ -53,7 +53,7 @@ export default function TextEditor({
     const el = ref.current;
     if (!el) return;
     el.style.height = "0px";
-    el.style.height = `${Math.max(el.scrollHeight, fontSize * 1.2 * zoom)}px`;
+    el.style.height = `${Math.max(el.scrollHeight, fontSize * TEXT_LINE_HEIGHT * zoom)}px`;
     el.style.width = `${Math.max(measureText(text, fontSize).width * zoom, 40 * zoom)}px`;
   }, [text, zoom, fontSize]);
 
@@ -72,9 +72,9 @@ export default function TextEditor({
         top,
         fontSize: fontSize * zoom,
         color: element.strokeColor,
-        lineHeight: 1.2,
+        lineHeight: TEXT_LINE_HEIGHT,
         minWidth: 40 * zoom,
-        minHeight: fontSize * 1.2 * zoom,
+        minHeight: fontSize * TEXT_LINE_HEIGHT * zoom,
       }}
       onChange={(e) => {
         const next = e.target.value;

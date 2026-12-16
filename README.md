@@ -41,7 +41,7 @@ pnpm dev
 ```
 
 - Web: http://localhost:5173  
-- API: http://localhost:3001 (`/api` proxied from Vite)
+- API: prefers http://localhost:3001 (`/api` proxied from Vite). If 3001 is taken, `pnpm dev` picks the next free port and points the Vite proxy at it automatically.
 
 ## Docker (myrepose_net)
 

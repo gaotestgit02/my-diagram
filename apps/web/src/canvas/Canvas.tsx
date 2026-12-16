@@ -30,6 +30,7 @@ import {
   ensureCurveMidpoint,
   moveArrowPoint,
 } from "./arrowUtils";
+import { expandSelectionToGroups, getGroupIds } from "./groups";
 
 type DragMode =
   | { kind: "none" }
@@ -57,6 +58,8 @@ export default function Canvas() {
   const marqueeRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
   const anchorHintIdsRef = useRef<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [panning, setPanning] = useState(false);
   const [, setMarqueeTick] = useState(0);
 
   function cloneElements(els: DiagramElement[]) {
@@ -108,17 +111,31 @@ export default function Canvas() {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.code === "Space" && !(e.target instanceof HTMLTextAreaElement)) {
-        spaceRef.current = true;
+        e.preventDefault();
+        if (!spaceRef.current) {
+          spaceRef.current = true;
+          setSpaceHeld(true);
+        }
       }
     };
     const up = (e: KeyboardEvent) => {
-      if (e.code === "Space") spaceRef.current = false;
+      if (e.code === "Space") {
+        spaceRef.current = false;
+        setSpaceHeld(false);
+      }
+    };
+    const blur = () => {
+      spaceRef.current = false;
+      setSpaceHeld(false);
+      setPanning(false);
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
     return () => {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
     };
   }, []);
 
@@ -152,6 +169,7 @@ export default function Canvas() {
       strokeWidth: style.strokeWidth,
       roughness: style.roughness,
       seed: seed(),
+      groupIds: [] as string[],
     };
 
     if (type === "line" || type === "arrow") {
@@ -171,7 +189,9 @@ export default function Canvas() {
       return { ...base, points: [{ x: 0, y: 0 }] };
     }
     if (type === "text") {
-      const fontSize = TEXT_FONT_SIZES[store.getSnapshot().appState.textSize ?? "medium"];
+      const fontSize =
+        store.getSnapshot().appState.textFontSize ??
+        TEXT_FONT_SIZES[store.getSnapshot().appState.textSize ?? "medium"];
       const size = measureText("", fontSize);
       return { ...base, width: size.width, height: size.height, text: "", fontSize };
     }
@@ -240,6 +260,7 @@ export default function Canvas() {
     if (pan || e.button === 1) {
       canvas.setPointerCapture(e.pointerId);
       dragRef.current = { kind: "pan", lastX: e.clientX, lastY: e.clientY };
+      setPanning(true);
       return;
     }
 
@@ -280,14 +301,16 @@ export default function Canvas() {
       if (hit) {
         let ids: string[];
         if (e.shiftKey) {
-          ids = s.appState.selectedIds.includes(hit.id)
-            ? s.appState.selectedIds.filter((id) => id !== hit.id)
-            : [...s.appState.selectedIds, hit.id];
+          const hitGroup = expandSelectionToGroups(s.elements, [hit.id]);
+          const allSelected = hitGroup.every((id) => s.appState.selectedIds.includes(id));
+          ids = allSelected
+            ? s.appState.selectedIds.filter((id) => !hitGroup.includes(id))
+            : Array.from(new Set([...s.appState.selectedIds, ...hitGroup]));
         } else if (s.appState.selectedIds.includes(hit.id)) {
           // Keep multi-selection so the group can be moved together
           ids = s.appState.selectedIds;
         } else {
-          ids = [hit.id];
+          ids = expandSelectionToGroups(s.elements, [hit.id]);
         }
         store.setSelection(ids);
         const origins: Record<string, { x: number; y: number; points?: Point[] }> = {};
@@ -535,7 +558,8 @@ export default function Canvas() {
       const box = marqueeRef.current;
       if (box) {
         const hitIds = elementsInMarquee(s.elements, box).map((el) => el.id);
-        store.setSelection(Array.from(new Set([...drag.baseIds, ...hitIds])));
+        const combined = Array.from(new Set([...drag.baseIds, ...hitIds]));
+        store.setSelection(expandSelectionToGroups(s.elements, combined));
       }
       marqueeRef.current = null;
       setMarqueeTick((n) => n + 1);
@@ -543,6 +567,7 @@ export default function Canvas() {
     }
 
     dragRef.current = { kind: "none" };
+    setPanning(false);
   }
 
   function onDoubleClick(e: React.MouseEvent) {
@@ -564,6 +589,13 @@ export default function Canvas() {
     if (hit?.type === "text") {
       dragRef.current = { kind: "none" };
       beginTextEdit(hit, false, cloneElements(s.elements));
+      return;
+    }
+    // Double-click a grouped element to select it alone (enter group)
+    if (hit && getGroupIds(hit).length > 0 && s.appState.selectedIds.length > 1) {
+      dragRef.current = { kind: "none" };
+      store.setSelection([hit.id]);
+      store.setTool("selection");
       return;
     }
     if (hit?.type === "arrow") {
@@ -593,12 +625,14 @@ export default function Canvas() {
   }
 
   const editingElement = editingId ? elements.find((el) => el.id === editingId) : null;
+  const canvasCursor = panning ? "grabbing" : spaceHeld ? "grab" : undefined;
 
   return (
     <div className="canvas-stage">
       <canvas
         ref={canvasRef}
         className="board-canvas"
+        style={canvasCursor ? { cursor: canvasCursor } : undefined}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

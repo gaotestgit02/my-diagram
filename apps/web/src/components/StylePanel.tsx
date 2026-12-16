@@ -1,12 +1,15 @@
 import { store, useStore } from "../store/diagramStore";
+import { selectionIsGrouped } from "../canvas/groups";
 
 const STROKES = ["#1e1e1e", "#e03131", "#2f9e44", "#1971c2", "#f08c00", "#9c36b5"];
 const FILLS = ["transparent", "#ffec99", "#b2f2bb", "#a5d8ff", "#ffc9c9", "#eebefa"];
 const WIDTHS = [1, 2, 3, 5];
 
 export default function StylePanel() {
-  const { appState } = useStore();
+  const { appState, elements } = useStore();
   const style = appState.currentStyle;
+  const canGroup = appState.selectedIds.length >= 2;
+  const canUngroup = selectionIsGrouped(elements, appState.selectedIds);
 
   return (
     <aside className="style-panel">
@@ -82,6 +85,31 @@ export default function StylePanel() {
             Solid
           </button>
         </div>
+      </div>
+
+      <div className="style-group">
+        <span className="style-title">Group</span>
+        <div className="chip-row">
+          <button
+            type="button"
+            className="chip"
+            disabled={!canGroup}
+            title="Group (Ctrl+G)"
+            onClick={() => store.groupSelected()}
+          >
+            Group
+          </button>
+          <button
+            type="button"
+            className="chip"
+            disabled={!canUngroup}
+            title="Ungroup (Ctrl+Shift+G)"
+            onClick={() => store.ungroupSelected()}
+          >
+            Ungroup
+          </button>
+        </div>
+        <p className="panel-hint">Ctrl+G · Ctrl+Shift+G</p>
       </div>
 
       <div className="style-group">

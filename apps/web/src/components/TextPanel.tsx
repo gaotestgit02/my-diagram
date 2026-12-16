@@ -1,4 +1,8 @@
-import { textSizeFromFontSize } from "@diagram-io/shared";
+import {
+  TEXT_FONT_SIZE_MAX,
+  TEXT_FONT_SIZE_MIN,
+  TEXT_FONT_SIZES,
+} from "@diagram-io/shared";
 import { store, useStore } from "../store/diagramStore";
 
 const SIZES = [
@@ -15,10 +19,12 @@ export default function TextPanel() {
   const show = appState.currentTool === "text" || selectedText.length > 0;
   if (!show) return null;
 
-  const active =
+  const currentFontSize =
     selectedText.length > 0
-      ? textSizeFromFontSize(selectedText[0].fontSize)
-      : (appState.textSize ?? "medium");
+      ? (selectedText[0]!.fontSize ?? TEXT_FONT_SIZES.medium)
+      : (appState.textFontSize ?? TEXT_FONT_SIZES[appState.textSize ?? "medium"]);
+
+  const activePreset = SIZES.find((size) => TEXT_FONT_SIZES[size.id] === currentFontSize)?.id;
 
   return (
     <aside className="style-panel text-panel" aria-label="Text options">
@@ -29,13 +35,27 @@ export default function TextPanel() {
             <button
               key={size.id}
               type="button"
-              className={active === size.id ? "chip active" : "chip"}
+              className={activePreset === size.id ? "chip active" : "chip"}
               onClick={() => store.setTextSize(size.id)}
             >
               {size.label}
             </button>
           ))}
         </div>
+        <label className="text-size-slider">
+          <span className="text-size-slider-value">{currentFontSize}px</span>
+          <input
+            type="range"
+            min={TEXT_FONT_SIZE_MIN}
+            max={TEXT_FONT_SIZE_MAX}
+            step={1}
+            value={currentFontSize}
+            aria-label="Fine-tune text size"
+            onPointerDown={() => store.beginTextFontSizeGesture()}
+            onInput={(e) => store.setTextFontSize(Number(e.currentTarget.value), false)}
+            onChange={(e) => store.setTextFontSize(Number(e.currentTarget.value), true)}
+          />
+        </label>
       </div>
     </aside>
   );

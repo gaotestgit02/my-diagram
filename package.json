@@ -2,7 +2,7 @@
   "name": "diagram-io",
   "private": true,
   "scripts": {
-    "dev": "pnpm --filter @diagram-io/shared build && pnpm -r --parallel --filter @diagram-io/shared --filter @diagram-io/web --filter @diagram-io/api run dev",
+    "dev": "node scripts/dev.mjs",
     "build": "pnpm --filter @diagram-io/shared build && pnpm --filter @diagram-io/api build && pnpm --filter @diagram-io/web build",
     "db:migrate": "pnpm --filter @diagram-io/api db:migrate",
     "db:generate": "pnpm --filter @diagram-io/api db:generate",

@@ -6,10 +6,17 @@ import type {
   ElementStyle,
   ToolType,
 } from "@diagram-io/shared";
-import { DEFAULT_APP_STATE, DEFAULT_STYLE, TEXT_FONT_SIZES } from "@diagram-io/shared";
+import { DEFAULT_APP_STATE, DEFAULT_STYLE, TEXT_FONT_SIZES, clampTextFontSize, textSizeFromFontSize } from "@diagram-io/shared";
 import { addBendPoint, ensureCurveMidpoint, straightenArrow } from "../canvas/arrowUtils";
 import { clearBindingsToDeleted } from "../canvas/bindings";
 import { duplicateElement, uid } from "../canvas/geometry";
+import {
+  canGroupSelection,
+  groupElements,
+  remapGroupIds,
+  selectionIsGrouped,
+  ungroupElements,
+} from "../canvas/groups";
 import { measureText } from "../canvas/renderer";
 
 type SaveStatus = "idle" | "saving" | "saved" | "error";
@@ -31,6 +38,7 @@ const MAX_HISTORY = 50;
 const PASTE_OFFSET = 16;
 
 let clipboard: DiagramElement[] = [];
+let fontSizeGestureBaseline: DiagramElement[] | null = null;
 
 let state: StoreState = {
   diagramId: null,
@@ -159,23 +167,54 @@ export const store = {
     });
   },
   setTextSize(textSize: AppState["textSize"]) {
-    const fontSize = TEXT_FONT_SIZES[textSize];
+    store.setTextFontSize(TEXT_FONT_SIZES[textSize], true);
+  },
+  beginTextFontSizeGesture() {
+    fontSizeGestureBaseline = state.elements.map((e) => ({
+      ...e,
+      points: e.points?.map((p) => ({ ...p })),
+    }));
+  },
+  setTextFontSize(fontSize: number, commit = true) {
+    const nextSize = clampTextFontSize(fontSize);
+    const textSize = textSizeFromFontSize(nextSize);
     const selected = new Set(state.appState.selectedIds);
     const hasText = state.elements.some((el) => selected.has(el.id) && el.type === "text");
-    if (hasText) {
-      const elements = state.elements.map((el) => {
-        if (!selected.has(el.id) || el.type !== "text") return el;
-        const size = measureText(el.text ?? "", fontSize);
-        return { ...el, fontSize, width: size.width, height: size.height };
-      });
-      pushHistory(elements);
+    const appState = {
+      ...state.appState,
+      textSize,
+      textFontSize: nextSize,
+    };
+
+    if (!hasText) {
+      setState({ appState });
+      fontSizeGestureBaseline = null;
+      return;
+    }
+
+    const elements = state.elements.map((el) => {
+      if (!selected.has(el.id) || el.type !== "text") return el;
+      const size = measureText(el.text ?? "", nextSize);
+      return { ...el, fontSize: nextSize, width: size.width, height: size.height };
+    });
+
+    if (commit) {
+      const baseline = fontSizeGestureBaseline;
+      fontSizeGestureBaseline = null;
+      if (baseline) {
+        store.commitElements(elements, baseline);
+        setState({ appState, dirty: true, saveStatus: "idle" });
+      } else {
+        pushHistory(elements);
+        setState({ appState, dirty: true, saveStatus: "idle" });
+      }
+    } else {
       setState({
-        appState: { ...state.appState, textSize },
+        elements,
+        appState,
         dirty: true,
         saveStatus: "idle",
       });
-    } else {
-      setState({ appState: { ...state.appState, textSize } });
     }
   },
   makeSelectedArrowsCurved() {
@@ -248,7 +287,9 @@ export const store = {
   duplicateSelected() {
     const ids = new Set(state.appState.selectedIds);
     if (ids.size === 0) return;
-    const copies = state.elements.filter((e) => ids.has(e.id)).map((e) => duplicateElement(e));
+    const copies = remapGroupIds(
+      state.elements.filter((e) => ids.has(e.id)).map((e) => duplicateElement(e)),
+    );
     pushHistory([...state.elements, ...copies]);
     setState({
       appState: { ...state.appState, selectedIds: copies.map((c) => c.id) },
@@ -262,16 +303,18 @@ export const store = {
       .map((e) => ({
         ...e,
         points: e.points?.map((p) => ({ ...p })),
+        groupIds: e.groupIds ? [...e.groupIds] : [],
       }));
     return true;
   },
   pasteClipboard() {
     if (clipboard.length === 0) return false;
-    const copies = clipboard.map((e) => duplicateElement(e, PASTE_OFFSET));
+    const copies = remapGroupIds(clipboard.map((e) => duplicateElement(e, PASTE_OFFSET)));
     // Keep pasting further offset each time from last paste batch
     clipboard = copies.map((e) => ({
       ...e,
       points: e.points?.map((p) => ({ ...p })),
+      groupIds: e.groupIds ? [...e.groupIds] : [],
     }));
     pushHistory([...state.elements, ...copies]);
     setState({
@@ -282,6 +325,26 @@ export const store = {
       },
     });
     return true;
+  },
+  groupSelected() {
+    if (!canGroupSelection(state.appState.selectedIds)) return false;
+    const next = groupElements(state.elements, state.appState.selectedIds);
+    if (!next) return false;
+    pushHistory(next);
+    return true;
+  },
+  ungroupSelected() {
+    if (!selectionIsGrouped(state.elements, state.appState.selectedIds)) return false;
+    const next = ungroupElements(state.elements, state.appState.selectedIds);
+    if (!next) return false;
+    pushHistory(next);
+    return true;
+  },
+  canGroupSelected() {
+    return canGroupSelection(state.appState.selectedIds);
+  },
+  canUngroupSelected() {
+    return selectionIsGrouped(state.elements, state.appState.selectedIds);
   },
   undo() {
     if (state.past.length === 0) return;

@@ -465,6 +465,29 @@ button {
   font-weight: 600;
 }
 
+.chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.text-size-slider {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
+.text-size-slider-value {
+  font-size: 0.75rem;
+  color: var(--muted);
+  justify-self: end;
+}
+
+.text-size-slider input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 @media (max-width: 800px) {
   .toolbar {
     left: 0.75rem;

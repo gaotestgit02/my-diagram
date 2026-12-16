@@ -1,6 +1,7 @@
 import rough from "roughjs";
 import type { RoughCanvas } from "roughjs/bin/canvas";
 import type { CanvasBackground, DiagramElement } from "@diagram-io/shared";
+import { TEXT_LINE_HEIGHT } from "@diagram-io/shared";
 import {
   getWorldPoints,
   sampleCurveThroughPoints,
@@ -153,7 +154,7 @@ export function renderElement(rc: RoughCanvas, ctx: CanvasRenderingContext2D, el
       ctx.textBaseline = "top";
       const lines = (el.text ?? "").split("\n");
       lines.forEach((line, i) => {
-        ctx.fillText(line, el.x, el.y + i * (el.fontSize ?? 24) * 1.2);
+        ctx.fillText(line, el.x, el.y + i * (el.fontSize ?? 24) * TEXT_LINE_HEIGHT);
       });
       ctx.restore();
       break;
@@ -165,6 +166,7 @@ export function drawSelection(
   ctx: CanvasRenderingContext2D,
   el: DiagramElement,
   zoom: number,
+  showHandles = true,
 ) {
   const b = getBounds(el);
   ctx.save();
@@ -173,6 +175,11 @@ export function drawSelection(
   ctx.setLineDash([4 / zoom, 4 / zoom]);
   ctx.strokeRect(b.x, b.y, b.width, b.height);
   ctx.setLineDash([]);
+
+  if (!showHandles) {
+    ctx.restore();
+    return;
+  }
 
   if (el.type === "arrow" || el.type === "line") {
     const pts = getWorldPoints(el);
@@ -212,7 +219,7 @@ export function measureText(text: string, fontSize: number): { width: number; he
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   const lines = text.length ? text.split("\n") : [""];
-  const lineHeight = fontSize * 1.2;
+  const lineHeight = fontSize * TEXT_LINE_HEIGHT;
   if (!ctx) {
     return {
       width: Math.max(40, (text.length || 1) * fontSize * 0.5),
@@ -291,7 +298,33 @@ export function drawScene(
   for (const el of elements) {
     if (el.id === editingId) continue;
     if (selectedIds.includes(el.id)) {
-      drawSelection(ctx, el, zoom);
+      drawSelection(ctx, el, zoom, selectedIds.length === 1);
+    }
+  }
+
+  if (selectedIds.length > 1) {
+    const selected = new Set(selectedIds);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let count = 0;
+    for (const el of elements) {
+      if (!selected.has(el.id)) continue;
+      const b = getBounds(el);
+      minX = Math.min(minX, b.x);
+      minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.width);
+      maxY = Math.max(maxY, b.y + b.height);
+      count += 1;
+    }
+    if (count > 0) {
+      ctx.save();
+      ctx.strokeStyle = "#6965db";
+      ctx.lineWidth = 1.5 / zoom;
+      ctx.setLineDash([6 / zoom, 4 / zoom]);
+      ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
+      ctx.restore();
     }
   }
 

@@ -60,6 +60,13 @@ export function useKeyboard() {
         return;
       }
 
+      if (mod && key === "g") {
+        e.preventDefault();
+        if (e.shiftKey) store.ungroupSelected();
+        else store.groupSelected();
+        return;
+      }
+
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         store.deleteSelected();
