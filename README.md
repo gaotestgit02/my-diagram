@@ -8,40 +8,58 @@ A simple Excalidraw-style whiteboard with Rough.js rendering and unlimited sketc
 - **API:** Hono + Drizzle
 - **DB:** Postgres (`diagram-io` database)
 
-## Setup
+## Getting Started
+
+### Prerequisites
+
+- **Node.js** >= 20
+- **pnpm** 9 (`corepack enable` or `npm i -g pnpm`)
+- **PostgreSQL** (local install or Docker)
+
+### 1. Clone & install
 
 ```bash
+git clone <repo-url>
+cd diagram-io
 pnpm install
 ```
 
-Configure the API env (already gitignored):
+### 2. Start Postgres & create the database
+
+If you don't already have Postgres running on the machine, spin one up with Docker:
 
 ```bash
-# apps/api/.env
-# Host access (API on your machine):
-DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/diagram-io?schema=public
-
-# Docker network access (API sharing a network with Postgres):
-# DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@postgres:5432/diagram-io?schema=public
+docker run -d --name diagram-io-pg \
+  -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_DB=diagram-io \
+  -p 5432:5432 \
+  postgres:18
 ```
 
-Ensure the `diagram-io` database exists, then migrate:
+Or with an existing local Postgres install:
 
 ```bash
-pnpm db:migrate
+createdb diagram-io
 ```
 
-## Develop
+### 3. Configure the API env
 
 ```bash
-pnpm install
-pnpm --filter @diagram-io/shared build   # once (or use `pnpm dev`, which builds shared first)
+cp .env.example apps/api/.env
+```
+
+Update `DATABASE_URL` in `apps/api/.env` with your Postgres credentials and port (for the Docker command above, use `postgresql://postgres:postgres@localhost:5432/diagram-io`).
+
+### 4. Run migrations & start
+
+```bash
 pnpm db:migrate
 pnpm dev
 ```
 
-- Web: http://localhost:5173  
-- API: prefers http://localhost:3001 (`/api` proxied from Vite). If 3001 is taken, `pnpm dev` picks the next free port and points the Vite proxy at it automatically.
+`pnpm dev` builds `@diagram-io/shared`, starts the API on port `3001` (or the next free port if `3001` is busy), and starts Vite with `/api` automatically proxied to it.
+
+Open **http://localhost:5173** in your browser.
 
 ## Docker
 
