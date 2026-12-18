@@ -6,7 +6,7 @@ A simple Excalidraw-style whiteboard with Rough.js rendering and unlimited sketc
 
 - **Web:** Vite + React + TypeScript + Canvas + roughjs
 - **API:** Hono + Drizzle
-- **DB:** Postgres (`diagram-io` database on your existing `postgres18` / `pg18-postgres` instance)
+- **DB:** Postgres (`diagram-io` database)
 
 ## Setup
 
@@ -19,10 +19,10 @@ Configure the API env (already gitignored):
 ```bash
 # apps/api/.env
 # Host access (API on your machine):
-DATABASE_URL=postgresql://postgres:PASSWORD@localhost:5433/diagram-io?schema=public
+DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/diagram-io?schema=public
 
-# Docker network access (API in same network as postgres18):
-# DATABASE_URL=postgresql://postgres:PASSWORD@postgres18:5432/diagram-io?schema=public
+# Docker network access (API sharing a network with Postgres):
+# DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@postgres:5432/diagram-io?schema=public
 ```
 
 Ensure the `diagram-io` database exists, then migrate:
@@ -43,12 +43,13 @@ pnpm dev
 - Web: http://localhost:5173  
 - API: prefers http://localhost:3001 (`/api` proxied from Vite). If 3001 is taken, `pnpm dev` picks the next free port and points the Vite proxy at it automatically.
 
-## Docker (myrepose_net)
+## Docker
 
-Same pattern as job-app-tracker / epi_personal: one container serves the SPA + API, joins the shared Postgres network.
+One container serves the SPA + API and joins an external Docker network shared with Postgres.
 
 ```bash
-# Put DOCKER_DATABASE_URL in a repo-root .env (see .env.docker.example)
+# Put DOCKER_DATABASE_URL and DOCKER_NETWORK in a repo-root .env
+# (see .env.docker.example)
 pnpm docker:compose
 pnpm docker:compose:logs
 pnpm docker:compose:down
@@ -60,7 +61,9 @@ Or build and run against host-mapped Postgres:
 pnpm docker:up          # build + run on localhost:3030
 ```
 
-On `myrepose_net` the service is reachable as `http://diagram-io:3000`.
+On the shared network the service is reachable as `http://diagram-io:3000`.
+
+> **Note:** The API has no authentication. Do not expose it on a public network without a reverse proxy / auth layer.
 
 ## Features
 

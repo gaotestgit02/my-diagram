@@ -5,8 +5,8 @@
 # the frontend is built with Vite during the image build, copied into api
 # `public/`, and Hono serves those static files + /api.
 #
-# Joins myrepose_net via docker-compose.yml. Postgres is postgres18:5432 there
-# (not localhost:5433). See .env.docker.example for DOCKER_DATABASE_URL.
+# Requires DATABASE_URL at runtime (compose sets it from DOCKER_DATABASE_URL).
+# See .env.docker.example.
 #
 #   pnpm docker:compose
 #   pnpm docker:compose:down
@@ -58,8 +58,7 @@ RUN apt-get update -y \
   && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production \
-    PORT=3000 \
-    DATABASE_URL=postgresql://postgres:postgres@postgres18:5432/diagram-io
+    PORT=3000
 
 COPY --from=build --chown=node:node /deploy ./
 
